@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { CableCalculator } from '@/components/CableCalculator';
+import { AirCon } from '@/components/AirCon';
 import { SunSurvey } from '@/components/SunSurvey';
 import { Projects } from '@/components/Projects';
 import { Settings } from '@/components/Settings';
@@ -9,7 +10,7 @@ import { UpdateProvider, useUpdates } from '@/lib/updates';
 import { useTheme } from '@/lib/theme';
 import { LangProvider, useT } from '@/lib/i18n';
 
-type Tab = 'cable' | 'sun' | 'projects' | 'settings';
+type Tab = 'cable' | 'ac' | 'sun' | 'projects' | 'settings';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -39,7 +40,7 @@ function App() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem('onesolar.tab');
-      if (saved === 'cable' || saved === 'sun' || saved === 'projects' || saved === 'settings') setTab(saved);
+      if (saved === 'cable' || saved === 'ac' || saved === 'sun' || saved === 'projects' || saved === 'settings') setTab(saved);
     } catch {}
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -112,7 +113,7 @@ function App() {
       </header>
 
       <main key={gen}>
-        {tab === 'cable' ? <CableCalculator /> : tab === 'sun' ? <SunSurvey /> : tab === 'settings' ? <Settings /> : <Projects onOpen={() => { setGen((g) => g + 1); select('sun'); }} />}
+        {tab === 'cable' ? <CableCalculator /> : tab === 'ac' ? <AirCon /> : tab === 'sun' ? <SunSurvey /> : tab === 'settings' ? <Settings /> : <Projects onOpen={() => { setGen((g) => g + 1); select('sun'); }} />}
       </main>
 
       <UpdateBanner />
@@ -121,6 +122,10 @@ function App() {
         <button role="tab" aria-selected={tab === 'cable'} className={tab === 'cable' ? 'active' : ''} onClick={() => select('cable')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6a3 3 0 0 1 0 6H8a3 3 0 0 0 0 6h12M4 7V4m0 3v3M20 19v-3m0 3v3" /></svg>
           {t.tabCable}
+        </button>
+        <button role="tab" aria-selected={tab === 'ac'} className={tab === 'ac' ? 'active' : ''} onClick={() => select('ac')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="8" rx="2" /><path d="M6 9h12M7 15l-1 3M12 15v4M17 15l1 3" /></svg>
+          {t.tabAc}
         </button>
         <button role="tab" aria-selected={tab === 'sun'} className={tab === 'sun' ? 'active' : ''} onClick={() => select('sun')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>

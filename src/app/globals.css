@@ -342,3 +342,18 @@ textarea { resize: vertical; }
 .map-coords { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; }
 .map-coords a, .card a { color: var(--accent); font-weight: 600; text-decoration: none; }
 .project-edit { margin: 0; min-width: 0; }
+
+/* Air conditioner calculator */
+.field-label { font-size: 0.82rem; color: var(--muted); margin-bottom: -6px; }
+.seg-4 { grid-template-columns: repeat(4, 1fr); }
+.seg-4 button { padding: 10px 4px; font-size: 0.85rem; }
+label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--text); font-size: 0.9rem; align-self: end; padding-bottom: 10px; }
+label.check input { width: 20px; height: 20px; padding: 0; accent-color: var(--accent); flex: none; }
+.ac-result .big { margin-bottom: 4px; }
+.ac-pick { margin: 0 0 4px; font-size: 1.05rem; font-weight: 700; }
+
+/* Five tabs on narrow phones */
+@media (max-width: 440px) {
+  .tabbar { gap: 2px; padding-left: 6px; padding-right: 6px; }
+  .tabbar button { font-size: 0.68rem; min-width: 0; }
+}

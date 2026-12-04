@@ -17,6 +17,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-04',
+    en: [
+      'New Air con tab: find the right air conditioner size (BTU and HP) for a room, and its electricity cost per month.',
+    ],
+    km: [
+      'ផ្ទាំងម៉ាស៊ីនត្រជាក់ថ្មី៖ ស្វែងរកទំហំម៉ាស៊ីនត្រជាក់ (BTU និងសេះ) ដែលត្រូវនឹងបន្ទប់ និងថ្លៃអគ្គិសនីក្នុងមួយខែ។',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-11-24',
     en: [
