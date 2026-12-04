@@ -17,6 +17,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.8.0',
+    date: '2026-12-04',
+    en: [
+      'Sun survey is now Solar survey.',
+      'Customer electricity use from the bill (kWh or amount, average or month by month): share covered by solar, bill before and after, savings and the panels needed.',
+      'Saved with projects and shown in the PDF report.',
+    ],
+    km: [
+      'ការសិក្សាពន្លឺថ្ងៃ ឥឡូវជាការសិក្សាសូឡា។',
+      'ការប្រើប្រាស់អគ្គិសនីរបស់អតិថិជនតាមវិក្កយបត្រ (kWh ឬទឹកប្រាក់ មធ្យម ឬម្តងមួយខែ)៖ ភាគដែលសូឡាគ្របដណ្តប់ វិក្កយបត្រមុន និងក្រោយ ការសន្សំ និងចំនួនផ្ទាំងដែលត្រូវការ។',
+      'រក្សាទុកជាមួយគម្រោង និងបង្ហាញក្នុងរបាយការណ៍ PDF។',
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-04',
     en: [

@@ -2,6 +2,7 @@
 import { CableInput, DEFAULT_CABLE } from './cable';
 import type { HorizonPoint, Site } from './solar';
 import type { Price } from './energy';
+import type { Usage } from './usage';
 
 export interface Project {
   id: string;
@@ -21,6 +22,7 @@ export interface Project {
   cable: CableInput;
   image: string; // JPEG data URL of the 3D view
   price?: Price; // electricity tariff when the project was saved (older projects have none)
+  usage?: Usage; // customer's monthly use from the electricity bill
 }
 
 /** localStorage keys the calculator and survey read their inputs from. */
@@ -30,6 +32,7 @@ export const KEYS = {
   array: 'onesolar.array',
   horizon: 'onesolar.horizon',
   cable: 'onesolar.cable',
+  usage: 'onesolar.usage',
 } as const;
 
 const DB = 'onesolar';
@@ -103,6 +106,7 @@ export function restoreProject(p: Project) {
   put(KEYS.array, p.array);
   put(KEYS.horizon, p.horizon);
   put(KEYS.cable, p.cable);
+  put(KEYS.usage, p.usage ?? { mode: 'avg', unit: 'kwh', avg: 0, months: Array(12).fill(0) });
 }
 
 /** Grabs the 3D view as a JPEG, scaled to at most `maxW` pixels wide. */

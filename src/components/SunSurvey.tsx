@@ -15,6 +15,8 @@ import { DEFAULT_PRICE, PRICE_KEY, Price, fmtMoney, monthName, productionStats }
 import { Stat } from './Stat';
 import { SensorSurvey } from './SensorSurvey';
 import { NumField } from './NumField';
+import { CustomerUse } from './CustomerUse';
+import { DEFAULT_USAGE, USAGE_KEY, Usage, hasUsage, matchUsage, usageKwh } from '@/lib/usage';
 import { googleMapsUrl } from '@/lib/gmaps';
 
 function SceneLoading() {
@@ -41,6 +43,7 @@ export function SunSurvey() {
   const [panel, setPanel] = useStored('onesolar.panel', { tilt: 30, azimuth: 180 });
   const [array, setArray] = useStored('onesolar.array', { count: 10, watt: 550, pr: 80 });
   const [horizon, setHorizon] = useStored<HorizonPoint[]>('onesolar.horizon', []);
+  const [usage, setUsage] = useStored<Usage>(USAGE_KEY, DEFAULT_USAGE); // customer's use from the electricity bill
   const [date, setDate] = useState('2026-06-21');
   const [minute, setMinute] = useState(720);
   const [playing, setPlaying] = useState(false);
@@ -179,6 +182,8 @@ export function SunSurvey() {
   const [price] = useStored<Price>(PRICE_KEY, DEFAULT_PRICE); // set on the Settings tab
   const cost = Number.isFinite(price.value) && price.value > 0 ? price.value : 0;
   const money = (kwh: number) => fmtMoney(kwh * cost, price.currency);
+  // Customer's bill vs solar, once some use has been entered.
+  const match = hasUsage(usage, price) && monthKwh.length === 12 ? matchUsage(usageKwh(usage, price), monthKwh, kWp, array.watt, price) : null;
   const fKw = (kw: number) => (kw < 1 ? `${Math.round(kw * 1000)} W` : `${kw.toFixed(2)} kW`);
   const hm = (min: number) => t.hm(Math.floor(min / 60), min % 60);
 
@@ -209,6 +214,7 @@ export function SunSurvey() {
     setSite({ lat: DEFAULT_SITE.lat, lon: Math.round(tz * 15), tz });
     setPanel({ tilt: 30, azimuth: 180 });
     setArray({ count: 10, watt: 550, pr: 80 });
+    setUsage(DEFAULT_USAGE);
     setDate(todayISO());
     const now = new Date();
     setMinute(now.getHours() * 60 + now.getMinutes());
@@ -244,6 +250,7 @@ export function SunSurvey() {
     const proj: Project = {
       id: newId(), created: Date.now(), ...meta, name: meta.name.trim(), preparedBy: user?.name ?? '',
       site, date, panel, array, horizon, cable: readCable(), image: snapshot3D(), price,
+      usage: hasUsage(usage, price) ? usage : undefined,
     };
     try {
       await saveProject(proj);
@@ -343,7 +350,7 @@ export function SunSurvey() {
           <Stat k={t.maxDay(monthName(prod.max.month, lang))} v={`${prod.max.kwh.toFixed(1)} kWh`} />
           <Stat k={t.yieldLabel} v={`${kWp > 0 ? num(Math.round(yearKwh / kWp)) : '–'} kWh/kWp`} />
         </div>
-        {cost > 0 && kWp > 0 && (
+        {cost > 0 && kWp > 0 && !match && (
           <div className="full">
             <h3 className="sub">{t.savings}</h3>
             <div className="stats stats-inline">
@@ -357,6 +364,9 @@ export function SunSurvey() {
         {monthKwh.length > 0 && kWp > 0 && <MonthChart values={monthKwh} labels={t.months} caption={t.monthly} />}
         <p className="small muted full" style={{ margin: 0 }}>{t.clearSkyNote}</p>
       </div>
+
+      <CustomerUse usage={usage} setUsage={setUsage} match={match} price={price} panelW={array.watt} panelCount={array.count}
+        onUsePanels={(count) => setArray((a) => ({ ...a, count }))} />
 
       {day && (
         <div className="stats">

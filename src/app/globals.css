@@ -376,3 +376,17 @@ label.check input { width: 20px; height: 20px; padding: 0; accent-color: var(--a
 .invite-row .btn { flex: 1 1 auto; }
 .invite-link { display: flex; gap: 6px; align-items: center; }
 .invite-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 0.75rem; }
+
+/* Customer use (Solar survey) */
+.month-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 10px; }
+@media (min-width: 640px) { .month-grid { grid-template-columns: repeat(4, 1fr); } }
+.coverage-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.85rem; color: var(--muted); }
+.coverage-head b { font-size: 1.6rem; color: var(--accent); }
+.coverage-bar { height: 12px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; margin-top: 4px; }
+.coverage-bar span { display: block; height: 100%; background: var(--accent); border-radius: 6px; transition: width 0.3s; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.dot-use { background: var(--muted); opacity: 0.55; }
+.dot-solar { background: var(--accent); }
+.size-advice { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }

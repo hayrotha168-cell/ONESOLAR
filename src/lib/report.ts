@@ -5,6 +5,7 @@ import type { Dict, Lang } from './i18n';
 import { Project, reportNo } from './projects';
 import { daySummary, fmtMinutes, yearEnergy } from './solar';
 import { fmtMoney, monthName, productionStats } from './energy';
+import { hasUsage, matchUsage, usageKwh } from './usage';
 
 const PAGE_W = 794; // A4 at 96 dpi
 const PAGE_H = 1123;
@@ -62,6 +63,23 @@ function monthBars(values: number[], labels: string[]) {
   </div>`;
 }
 
+/** Customer use (grey) next to solar (green) for each month. */
+function useBars(use: number[], solar: number[], labels: string[]) {
+  const max = Math.max(...use, ...solar, 1);
+  const bar = (v: number, color: string) =>
+    `<div style="flex:1;height:${Math.max(1, (v / max) * 92)}px;background:${color};border-radius:2px 2px 0 0"></div>`;
+  return `<div style="display:flex;align-items:flex-end;gap:6px;height:120px;padding:6px 4px 0;border:1px solid ${LINE};border-radius:8px">
+    ${labels
+      .map(
+        (m, i) => `<div style="flex:1;display:flex;flex-direction:column;height:100%;justify-content:flex-end">
+          <div style="display:flex;gap:2px;align-items:flex-end">${bar(use[i], USE_GREY)}${bar(solar[i], GREEN)}</div>
+          <div style="font-size:10px;color:${MUTED};padding:3px 0;text-align:center">${esc(m)}</div></div>`,
+      )
+      .join('')}
+  </div>`;
+}
+const USE_GREY = '#9aa8bb';
+
 function header(p: Project, t: Dict, lang: Lang) {
   return `
   <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:3px solid ${GREEN}">
@@ -107,6 +125,11 @@ export function reportBlocks(p: Project, t: Dict, dir: (az: number) => string, l
   const r = sizeCable(c);
   const pick = r.pick;
   const sys = { dc: t.dc, ac1: t.ac1, ac3: t.ac3 }[c.system];
+  const priceNow = p.price ?? { value: 0, currency: 'USD' as const };
+  const use = p.usage && hasUsage(p.usage, priceNow)
+    ? matchUsage(usageKwh(p.usage, priceNow), months, kWp, p.array.watt, priceNow)
+    : null;
+  const swatch = (color: string) => `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};vertical-align:middle"></span>`;
 
   const info = kv([
     [t.projectName, p.name || t.untitled],
@@ -151,12 +174,26 @@ export function reportBlocks(p: Project, t: Dict, dir: (az: number) => string, l
       [t.avgMonth, `${n(prod.perMonth)} kWh`],
       [t.minDay(monthName(prod.min.month, lang)), `${prod.min.kwh.toFixed(1)} kWh`],
       [t.maxDay(monthName(prod.max.month, lang)), `${prod.max.kwh.toFixed(1)} kWh`],
-    ])}</div>` + (cost ? `<div style="margin-top:8px">${tiles([
+    ])}</div>` + (cost && !use ? `<div style="margin-top:8px">${tiles([
       [t.saveMonth, fmtMoney(prod.perMonth * cost.value, cost.currency)],
       [t.saveYear, fmtMoney(yearKwh * cost.value, cost.currency)],
       [t.elecPrice, fmtMoney(cost.value, cost.currency)],
     ])}</div>` : '') + `<div style="margin-top:8px">${monthBars(months, t.months)}</div>
       <div style="font-size:10px;color:${MUTED};margin-top:4px">${esc(t.monthly)} · ${esc(t.clearSkyNote)}</div>`,
+    use
+      ? section(t.useTitle, tiles([
+          [t.useCovered, `${Math.round(use.coverage * 100)} %`],
+          [t.useAvgMonth, `${n(use.yearUse / 12)} kWh`],
+          [t.useSolarMonth, `${n(use.yearSolar / 12)} kWh`],
+          [t.useGridMonth, `${n((use.yearUse - use.yearCovered) / 12)} kWh`],
+        ]) + (cost ? `<div style="margin-top:8px">${tiles([
+          [t.useBillBefore, fmtMoney(use.billBefore / 12, cost.currency)],
+          [t.useBillAfter, fmtMoney(use.billAfter / 12, cost.currency)],
+          [t.saveYear, fmtMoney(use.saving, cost.currency)],
+        ])}</div>` : '') + `<div style="margin-top:8px">${useBars(use.use, use.solar, t.months)}</div>
+          <div style="font-size:10px;color:${MUTED};margin-top:4px">${esc(t.useChart)}: ${swatch(USE_GREY)} ${esc(t.useLegendUse)} · ${swatch(GREEN)} ${esc(t.useLegendSolar)}
+          · ${esc(t.useNeeded)}: ${esc(t.panelsLine(use.neededPanels, p.array.watt))} (${use.neededKwp.toFixed(2)} kWp)</div>`)
+      : '',
     section(t.cableSizing, `
       ${kv([
         [t.circuit, sys],
