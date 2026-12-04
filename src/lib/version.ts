@@ -17,6 +17,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-04',
+    en: [
+      'Scan a screenshot of the EDC app: the usage history fills the 12 months automatically (read on the phone, nothing is uploaded).',
+    ],
+    km: [
+      'ស្កេនរូបថតអេក្រង់កម្មវិធី EDC៖ ប្រវត្តិប្រើប្រាស់បំពេញ 12 ខែដោយស្វ័យប្រវត្តិ (អាននៅលើទូរស័ព្ទ មិនបញ្ជូនទៅណាទេ)។',
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-04',
     en: [

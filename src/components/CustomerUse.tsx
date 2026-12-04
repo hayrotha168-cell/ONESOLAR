@@ -1,7 +1,9 @@
 'use client';
 // Solar survey → the customer's monthly electricity use from their bill, compared with what the panels make.
+import { useRef, useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { Price, fmtMoney, monthName } from '@/lib/energy';
+import { ocrImages, parseEdcText, readingsToMonths } from '@/lib/edcScan';
 import { Usage, UsageMatch, UsageMode, UsageUnit } from '@/lib/usage';
 import { NumField } from './NumField';
 import { Stat } from './Stat';
@@ -42,10 +44,44 @@ export function CustomerUse({ usage, setUsage, match, price, panelW, panelCount,
       months: mode === 'monthly' && !(u.months ?? []).some((v) => v > 0) && u.avg > 0 ? Array(12).fill(u.avg) : u.months,
     }));
 
+  // Scan a screenshot of the EDC app's usage list and fill the months from it.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [scan, setScan] = useState<{ busy: boolean; pct: number; msg: string; bad?: boolean }>({ busy: false, pct: 0, msg: '' });
+  const onScan = async (files: File[]) => {
+    if (!files.length) return;
+    setScan({ busy: true, pct: 0, msg: t.scanReading });
+    try {
+      const text = await ocrImages(files, (p) => setScan((s) => ({ ...s, pct: p })));
+      const { months, used } = readingsToMonths(parseEdcText(text));
+      if (!used.length) { setScan({ busy: false, pct: 0, msg: t.scanNone, bad: true }); return; }
+      setUsage((u) => ({
+        ...u, unit: 'kwh', mode: 'monthly',
+        months: months.map((v, i) => v ?? u.months?.[i] ?? 0),
+      }));
+      const first = used[used.length - 1], last = used[0];
+      const span = `${monthName(first.month - 1, lang)} ${first.year} – ${monthName(last.month - 1, lang)} ${last.year}`;
+      setScan({ busy: false, pct: 1, msg: t.scanDone(used.length, span) });
+    } catch (e) {
+      setScan({ busy: false, pct: 0, msg: t.scanErr((e as Error).message), bad: true });
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
   return (
     <div className="card grid">
       <h2 className="full">🧾 {t.useTitle}</h2>
       <p className="small muted full" style={{ margin: 0 }}>{t.useHelp}</p>
+
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden
+        onChange={(e) => onScan(Array.from(e.target.files ?? []))} />
+      <button className="btn full" type="button" disabled={scan.busy} onClick={() => fileRef.current?.click()}>
+        {scan.busy ? `${t.scanReading} ${Math.round(scan.pct * 100)} %` : `📷 ${t.scanBtn}`}
+      </button>
+      {scan.msg && !scan.busy && (
+        <p className={`small full ${scan.bad ? 'bad-text' : 'v-ok'}`} style={{ margin: 0 }}>{scan.msg}</p>
+      )}
+      {!scan.msg && <p className="small muted full" style={{ margin: 0 }}>{t.scanHelp}</p>}
 
       <div className="full seg" role="radiogroup" aria-label={t.useEnterAs}>
         {units.map(([k, label]) => (

@@ -1,13 +1,13 @@
 {
   "name": "onesolar",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/check-cable.mts && node scripts/check-orientation.mts && node scripts/check-auth.mts && node scripts/check-gmaps.mts && node scripts/check-btu.mts && node scripts/check-team.mts && node scripts/check-usage.mts",
+    "test": "node scripts/check-cable.mts && node scripts/check-orientation.mts && node scripts/check-auth.mts && node scripts/check-gmaps.mts && node scripts/check-btu.mts && node scripts/check-team.mts && node scripts/check-usage.mts && node scripts/check-edc.mts",
     "deploy": "next build && wrangler deploy"
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "next": "^15.5.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tesseract.js": "^6.0.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
