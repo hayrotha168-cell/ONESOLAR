@@ -6,13 +6,16 @@ import { useStored } from '@/lib/useStored';
 import { useUpdates } from '@/lib/updates';
 import { Theme, useTheme } from '@/lib/theme';
 import { NumField } from './NumField';
+import { TeamCard } from './TeamCard';
 import { APP_VERSION, BUILD_TIME, CHANGELOG, COMMIT } from '@/lib/version';
 
 const RIEL_PER_USD = 4100;
 
 export function Settings() {
   const { t, lang, setLang } = useT();
-  const { user, required, logout } = useAuth();
+  const { user, required, role, team, logout } = useAuth();
+  const staff = team && role === 'STAFF'; // like Room rental: staff use the app but do not change settings
+  const roleName = role ? { OWNER: t.roleOwner, MANAGER: t.roleManager, STAFF: t.roleStaff }[role] : '';
   const [price, setPrice] = useStored<Price>(PRICE_KEY, DEFAULT_PRICE);
   const { status, latest, check, apply } = useUpdates();
   const { theme, setTheme } = useTheme();
@@ -34,16 +37,16 @@ export function Settings() {
       <div className="card grid">
         <h2 className="full">{t.elecTariff}</h2>
         <label>{t.elecPrice}
-          <NumField inputMode="decimal" step="any" min={0} value={price.value}
+          <NumField inputMode="decimal" step="any" min={0} value={price.value} disabled={staff}
             onValue={(v) => setPrice((p) => ({ ...p, value: v }))} />
         </label>
         <label>{t.currencyLabel}
-          <select value={price.currency} onChange={(e) => changeCurrency(e.target.value as Currency)}>
+          <select value={price.currency} disabled={staff} onChange={(e) => changeCurrency(e.target.value as Currency)}>
             <option value="USD">USD ($)</option>
             <option value="KHR">KHR (៛)</option>
           </select>
         </label>
-        <p className="small muted full" style={{ margin: 0 }}>{t.priceHelp}</p>
+        <p className="small muted full" style={{ margin: 0 }}>{staff ? t.staffNoSettings : t.priceHelp}</p>
       </div>
 
       <div className="card grid">
@@ -98,6 +101,8 @@ export function Settings() {
         </details>
       </div>
 
+      {required && team && <TeamCard />}
+
       {required && user && (
         <div className="card">
           <h2>{t.account}</h2>
@@ -111,6 +116,7 @@ export function Settings() {
             <div>
               <div><b>{user.name}</b></div>
               {user.username && <div className="small muted">@{user.username}</div>}
+              {team && roleName && <span className={`role-badge role-${role!.toLowerCase()}`} style={{ marginTop: 4 }}>{roleName}</span>}
             </div>
           </div>
           <button className="btn btn-ghost danger" type="button" style={{ width: '100%', marginTop: 12 }}

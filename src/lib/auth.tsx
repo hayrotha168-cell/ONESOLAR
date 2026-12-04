@@ -11,17 +11,27 @@ export interface User {
   photo?: string;
 }
 
+export type Role = 'OWNER' | 'MANAGER' | 'STAFF';
+
+/** What /api/me and /api/auth/telegram return. role is null when the person is not on the team. */
+interface Access { user: User; role: Role | null; team: boolean }
+
 interface AuthCtx {
   user: User | null;
   /** True when this deployment requires Telegram sign-in. */
   required: boolean;
+  /** Team role (always STAFF while the owner has not switched team access on). */
+  role: Role | null;
+  /** True when only invited team members may use the app. */
+  team: boolean;
   logout: () => Promise<void>;
 }
 
-const Ctx = createContext<AuthCtx>({ user: null, required: false, logout: async () => {} });
+const Ctx = createContext<AuthCtx>({ user: null, required: false, role: null, team: false, logout: async () => {} });
 export const useAuth = () => useContext(Ctx);
 
-const USER_KEY = 'onesolar.user';
+const USER_KEY = 'onesolar.user'; // cached Access, so the installed app opens offline
+const INVITE_KEY = 'onesolar.invite'; // invite token kept across the Telegram sign-in
 const REQ_KEY = 'onesolar.authRequired';
 
 const cached = <T,>(k: string): T | null => {
@@ -34,7 +44,8 @@ const store = (k: string, v: unknown) => {
 type State =
   | { phase: 'loading' }
   | { phase: 'open' } // no sign-in needed
-  | { phase: 'in'; user: User }
+  | { phase: 'in'; access: Access }
+  | { phase: 'noaccess'; access: Access; error?: string; working?: boolean } // signed in, not on the team
   | { phase: 'login'; botId: string | null; offline?: boolean; error?: string; working?: boolean };
 
 async function getJSON<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T | null }> {
@@ -65,6 +76,26 @@ function loadTelegramWidget(): Promise<TelegramLogin> {
   return widgetPromise;
 }
 
+/** An invite link opens the app as /?invite=<token>; keep the token until the person is signed in. */
+function takeInvite() {
+  const u = new URL(location.href);
+  const tok = u.searchParams.get('invite');
+  if (tok) {
+    u.searchParams.delete('invite');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+    try { sessionStorage.setItem(INVITE_KEY, tok); } catch {}
+  }
+  try { return sessionStorage.getItem(INVITE_KEY); } catch { return tok; }
+}
+const clearInvite = () => { try { sessionStorage.removeItem(INVITE_KEY); } catch {} };
+
+/** Older app versions cached just the user. */
+const cachedAccess = (): Access | null => {
+  const v = cached<Access | User>(USER_KEY);
+  if (!v) return null;
+  return 'user' in v ? v : { user: v, role: 'STAFF', team: false };
+};
+
 /** Reads the `#tgAuthResult=…` fragment Telegram appends after a redirect sign-in. */
 function takeTelegramResult(): Record<string, unknown> | null {
   const m = location.hash.match(/tgAuthResult=([A-Za-z0-9_=-]+)/);
@@ -83,37 +114,61 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const { t } = useT();
   const [state, setState] = useState<State>({ phase: 'loading' });
 
+  /** Signed in: join the team first if an invite link was opened, then let them in or show "ask for an invite". */
+  const enter = useCallback(async (a: Access) => {
+    let error: string | undefined;
+    const invite = takeInvite();
+    if (invite && a.team && a.role !== 'OWNER') {
+      try {
+        const r = await getJSON<{ role?: Role; error?: string }>('/api/invites/accept', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: invite }),
+        });
+        if (r.status === 200 && r.data?.role) a = { ...a, role: r.data.role };
+        else if (!a.role) error = r.data?.error ?? `HTTP ${r.status}`;
+      } catch (e) {
+        if (!a.role) error = (e as Error).message;
+      }
+    }
+    clearInvite();
+    if (a.team && !a.role) {
+      store(USER_KEY, null);
+      setState({ phase: 'noaccess', access: a, error });
+      return;
+    }
+    store(USER_KEY, a);
+    setState({ phase: 'in', access: a });
+  }, []);
+
   const signIn = useCallback(async (payload: Record<string, unknown>, botId: string | null) => {
     setState({ phase: 'login', botId, working: true });
     try {
-      const r = await getJSON<{ user?: User; error?: string }>('/api/auth/telegram', {
+      const r = await getJSON<Access & { error?: string }>('/api/auth/telegram', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (r.status === 200 && r.data?.user) {
-        store(USER_KEY, r.data.user);
-        setState({ phase: 'in', user: r.data.user });
-      } else {
-        setState({ phase: 'login', botId, error: r.data?.error ?? `HTTP ${r.status}` });
-      }
+      if (r.status === 200 && r.data?.user) await enter(r.data);
+      else setState({ phase: 'login', botId, error: r.data?.error ?? `HTTP ${r.status}` });
     } catch (e) {
       setState({ phase: 'login', botId, error: (e as Error).message });
     }
-  }, []);
+  }, [enter]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      takeInvite(); // keep ?invite= from the link before anything changes the URL
       const tg = takeTelegramResult();
       let cfg: { status: number; data: { botId: string | null } | null };
       try {
         cfg = await getJSON('/api/config');
       } catch {
         // Offline: trust the last known state so the installed app keeps working.
-        const user = cached<User>(USER_KEY);
+        const a = cachedAccess();
         if (cancelled) return;
-        if (user) setState({ phase: 'in', user });
+        if (a) setState({ phase: 'in', access: a });
         else if (cached<boolean>(REQ_KEY)) setState({ phase: 'login', botId: null, offline: true });
         else setState({ phase: 'open' });
         return;
@@ -124,22 +179,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       if (!botId) { setState({ phase: 'open' }); return; }
       if (tg) { await signIn(tg, botId); return; }
       try {
-        const me = await getJSON<{ user: User }>('/api/me');
+        const me = await getJSON<Access>('/api/me');
         if (cancelled) return;
         if (me.status === 200 && me.data?.user) {
-          store(USER_KEY, me.data.user);
-          setState({ phase: 'in', user: me.data.user });
+          // role is missing only from an older Worker (no team access yet).
+          await enter({ user: me.data.user, role: me.data.role === undefined ? 'STAFF' : me.data.role, team: !!me.data.team });
         } else {
           store(USER_KEY, null);
           setState({ phase: 'login', botId });
         }
       } catch {
-        const user = cached<User>(USER_KEY);
-        setState(user ? { phase: 'in', user } : { phase: 'login', botId, offline: true });
+        const a = cachedAccess();
+        setState(a ? { phase: 'in', access: a } : { phase: 'login', botId, offline: true });
       }
     })();
     return () => { cancelled = true; };
-  }, [signIn]);
+  }, [signIn, enter]);
 
   const logout = useCallback(async () => {
     try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch {}
@@ -153,7 +208,24 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (state.phase === 'loading') return <div className="auth-screen" aria-busy="true" />;
 
+  if (state.phase === 'noaccess') {
+    const { user } = state.access;
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-transparent.png" alt="ONE SOLAR" width={120} height={120} />
+          <h1>{t.noAccessTitle}</h1>
+          <p className="muted">{t.noAccessHelp(user.name)}</p>
+          {state.error && <p className="small bad-text">{state.error}</p>}
+          <button className="btn btn-ghost" type="button" onClick={logout}>{t.logout}</button>
+        </div>
+      </div>
+    );
+  }
+
   if (state.phase === 'login') {
+    const joining = (() => { try { return !!sessionStorage.getItem(INVITE_KEY); } catch { return false; } })();
     const start = async () => {
       if (!state.botId) return;
       const botId = state.botId;
@@ -180,8 +252,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         <div className="auth-card">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-transparent.png" alt="ONE SOLAR" width={120} height={120} />
-          <h1>{t.loginTitle}</h1>
-          <p className="muted">{t.loginHelp}</p>
+          <h1>{joining ? t.joinTitle : t.loginTitle}</h1>
+          <p className="muted">{joining ? t.joinHelp : t.loginHelp}</p>
           {state.offline ? (
             <p className="warn small">{t.loginOffline}</p>
           ) : (
@@ -198,6 +270,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const user = state.phase === 'in' ? state.user : null;
-  return <Ctx.Provider value={{ user, required: state.phase === 'in', logout }}>{children}</Ctx.Provider>;
+  const a = state.phase === 'in' ? state.access : null;
+  return (
+    <Ctx.Provider value={{ user: a?.user ?? null, required: state.phase === 'in', role: a?.role ?? null, team: !!a?.team, logout }}>
+      {children}
+    </Ctx.Provider>
+  );
 }

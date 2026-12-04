@@ -5,11 +5,32 @@
 //   2. npx wrangler secret put TELEGRAM_BOT_TOKEN   (paste the bot token)
 //   3. npm run deploy
 // Without TELEGRAM_BOT_TOKEN the app runs with sign-in switched off.
+//
+// Team access (like Room rental): once an owner is set, only team members can use the app.
+//   Set the owner once:  npx wrangler kv key put team:owner <telegram id> --binding USERS --remote
+//   The owner then creates single-use invite links (Manager or Staff) in Settings → Team.
+//   Without team:owner, anyone who signs in with Telegram can use the app.
 
 interface KV {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(opts: { prefix: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
 }
+
+export type Role = 'OWNER' | 'MANAGER' | 'STAFF';
+
+interface UserRecord extends SessionUser {
+  registered: string;
+  lastLogin: string;
+  logins: number;
+  /** Set while the person is on the team. */
+  role?: Role;
+  joined?: string;
+  invitedBy?: number;
+}
+
+const INVITE_DAYS = 7;
 
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
@@ -131,6 +152,107 @@ async function resolveMapLink(raw: string): Promise<Response> {
   return json({ url: url.toString() }, 200, { 'cache-control': 'public, max-age=86400' });
 }
 
+// ---- Team access ----
+
+const userKey = (id: number | string) => `user:${id}`;
+
+async function readUser(env: Env, id: number | string): Promise<UserRecord | null> {
+  return env.USERS ? (JSON.parse((await env.USERS.get(userKey(id))) ?? 'null') as UserRecord | null) : null;
+}
+
+/** The owner's Telegram id, or null when team access is off (anyone may sign in). */
+const ownerId = async (env: Env) => (env.USERS ? ((await env.USERS.get('team:owner'))?.trim() || null) : null);
+
+/** This person's role, or null when they are not on the team. Everyone counts as STAFF while team access is off. */
+async function roleOf(env: Env, id: number, owner?: string | null): Promise<Role | null> {
+  const o = owner === undefined ? await ownerId(env) : owner;
+  if (!o) return 'STAFF';
+  if (String(id) === o) return 'OWNER';
+  return (await readUser(env, id))?.role ?? null;
+}
+
+const randomToken = () => b64url(crypto.getRandomValues(new Uint8Array(24)));
+const sha256Hex = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+
+async function access(env: Env, user: SessionUser) {
+  const owner = await ownerId(env);
+  return { user, role: await roleOf(env, user.id, owner), team: !!owner };
+}
+
+async function teamApi(req: Request, env: Env, path: string, me: SessionUser): Promise<Response> {
+  if (!env.USERS) return json({ error: 'Team storage is not configured' }, 404);
+  const kv = env.USERS;
+  const owner = await ownerId(env);
+  const myRole = await roleOf(env, me.id, owner);
+
+  // Accepting an invite only needs a signed-in Telegram user, not a team member.
+  if (path === '/api/invites/accept' && req.method === 'POST') {
+    let token = '';
+    try { token = String(((await req.json()) as { token?: unknown }).token ?? ''); } catch {}
+    if (token.length < 10) return json({ error: 'Bad invite link' }, 400);
+    const key = `invite:${await sha256Hex(token)}`;
+    const inv = JSON.parse((await kv.get(key)) ?? 'null') as { role: Role; invitedBy: number; expires: number } | null;
+    if (!inv || inv.expires < Date.now()) return json({ error: 'This invite link has expired or was already used' }, 410);
+    await kv.delete(key); // single use
+    if (myRole === 'OWNER') return json({ ok: true, role: myRole });
+    const rec = (await readUser(env, me.id)) ?? { ...me, registered: new Date().toISOString(), lastLogin: new Date().toISOString(), logins: 1 };
+    // Joining never lowers a role the person already has.
+    const role: Role = rec.role === 'MANAGER' || inv.role === 'MANAGER' ? 'MANAGER' : 'STAFF';
+    await kv.put(userKey(me.id), JSON.stringify({ ...rec, role, joined: rec.joined ?? new Date().toISOString(), invitedBy: inv.invitedBy }));
+    return json({ ok: true, role });
+  }
+
+  if (!myRole) return json({ error: 'You are not on the team' }, 403);
+
+  if (path === '/api/team/members' && req.method === 'GET') {
+    const members: (SessionUser & { role: Role; joined?: string })[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await kv.list({ prefix: 'user:', cursor });
+      for (const k of page.keys) {
+        const u = JSON.parse((await kv.get(k.name)) ?? 'null') as UserRecord | null;
+        if (!u) continue;
+        const role = String(u.id) === owner ? 'OWNER' : u.role;
+        if (role) members.push({ id: u.id, name: u.name, username: u.username, photo: u.photo, role, joined: u.joined ?? u.registered });
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    const rank = { OWNER: 0, MANAGER: 1, STAFF: 2 };
+    members.sort((a, b) => rank[a.role] - rank[b.role] || String(a.joined).localeCompare(String(b.joined)));
+    return json({ members, team: !!owner });
+  }
+
+  // Inviting and removing people is for the owner only.
+  if (myRole !== 'OWNER') return json({ error: 'Only the owner can do this' }, 403);
+
+  if (path === '/api/team/invites' && req.method === 'POST') {
+    let role: unknown;
+    try { role = ((await req.json()) as { role?: unknown }).role; } catch {}
+    if (role !== 'MANAGER' && role !== 'STAFF') return json({ error: 'Role must be MANAGER or STAFF' }, 400);
+    const token = randomToken();
+    await kv.put(
+      `invite:${await sha256Hex(token)}`,
+      JSON.stringify({ role, invitedBy: me.id, expires: Date.now() + INVITE_DAYS * 86400_000 }),
+      { expirationTtl: INVITE_DAYS * 86400 },
+    );
+    return json({ url: `${new URL(req.url).origin}/?invite=${token}` }, 201);
+  }
+
+  const m = path.match(/^\/api\/team\/members\/(\d+)$/);
+  if (m && req.method === 'DELETE') {
+    if (m[1] === String(me.id)) return json({ error: 'You cannot remove yourself' }, 400);
+    if (m[1] === owner) return json({ error: 'The owner cannot be removed' }, 400);
+    const rec = await readUser(env, m[1]);
+    if (!rec?.role) return json({ error: 'Member not found' }, 404);
+    delete rec.role;
+    delete rec.joined;
+    await kv.put(userKey(m[1]), JSON.stringify(rec));
+    return json({ ok: true });
+  }
+
+  return json({ error: 'Not found' }, 404);
+}
+
 async function api(req: Request, env: Env, path: string): Promise<Response> {
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
 
@@ -157,22 +279,22 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       photo: typeof data.photo_url === 'string' ? data.photo_url : undefined,
     };
     if (env.USERS) {
-      const key = `user:${user.id}`;
-      const prev = JSON.parse((await env.USERS.get(key)) ?? 'null') as { registered?: string; logins?: number } | null;
+      const prev = await readUser(env, user.id);
       const now = new Date().toISOString();
-      await env.USERS.put(key, JSON.stringify({ ...user, registered: prev?.registered ?? now, lastLogin: now, logins: (prev?.logins ?? 0) + 1 }));
+      await env.USERS.put(userKey(user.id), JSON.stringify({ ...prev, ...user, registered: prev?.registered ?? now, lastLogin: now, logins: (prev?.logins ?? 0) + 1 }));
     }
-    return json({ user }, 200, { 'set-cookie': cookieHeader(await makeSession(user, token), SESSION_DAYS * 86400) });
-  }
-
-  if (path === '/api/me') {
-    const user = await readSession(req, token);
-    return user ? json({ user }) : json({ error: 'Not signed in' }, 401);
+    return json(await access(env, user), 200, { 'set-cookie': cookieHeader(await makeSession(user, token), SESSION_DAYS * 86400) });
   }
 
   if (path === '/api/logout' && req.method === 'POST') {
     return json({ ok: true }, 200, { 'set-cookie': cookieHeader('', 0) });
   }
+
+  const me = await readSession(req, token);
+  if (!me) return json({ error: 'Not signed in' }, 401);
+
+  if (path === '/api/me') return json(await access(env, me));
+  if (path.startsWith('/api/team/') || path.startsWith('/api/invites/')) return teamApi(req, env, path, me);
 
   return json({ error: 'Not found' }, 404);
 }

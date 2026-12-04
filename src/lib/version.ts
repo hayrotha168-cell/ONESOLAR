@@ -17,6 +17,18 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-04',
+    en: [
+      'Team access in Settings: the owner invites people as Manager or Staff with a one-time link, and can remove them.',
+      'Only team members can use the app. Staff cannot change the electricity price.',
+    ],
+    km: [
+      'សិទ្ធិក្រុមក្នុងការកំណត់៖ ម្ចាស់អញ្ជើញមនុស្សជាអ្នកគ្រប់គ្រង ឬបុគ្គលិក ដោយតំណប្រើតែម្តង ហើយអាចដកចេញបាន។',
+      'មានតែសមាជិកក្រុមទេដែលអាចប្រើកម្មវិធីបាន។ បុគ្គលិកមិនអាចប្តូរតម្លៃអគ្គិសនីបានទេ។',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-04',
     en: [
