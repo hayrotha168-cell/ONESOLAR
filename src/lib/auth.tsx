@@ -45,7 +45,7 @@ type State =
   | { phase: 'loading' }
   | { phase: 'open' } // no sign-in needed
   | { phase: 'in'; access: Access }
-  | { phase: 'noaccess'; access: Access; error?: string; working?: boolean } // signed in, not on the team
+  | { phase: 'noaccess'; access: Access; error?: string; retry?: boolean } // signed in, not on the team
   | { phase: 'login'; botId: string | null; offline?: boolean; error?: string; working?: boolean };
 
 async function getJSON<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T | null }> {
@@ -76,18 +76,25 @@ function loadTelegramWidget(): Promise<TelegramLogin> {
   return widgetPromise;
 }
 
-/** An invite link opens the app as /?invite=<token>; keep the token until the person is signed in. */
-function takeInvite() {
-  const u = new URL(location.href);
-  const tok = u.searchParams.get('invite');
-  if (tok) {
-    u.searchParams.delete('invite');
-    history.replaceState(null, '', u.pathname + u.search + u.hash);
-    try { sessionStorage.setItem(INVITE_KEY, tok); } catch {}
-  }
-  try { return sessionStorage.getItem(INVITE_KEY); } catch { return tok; }
+/**
+ * An invite link opens the app as /?invite=<token>. The token is kept until it has been used: in localStorage, so it
+ * survives leaving and coming back (Telegram sign-in, a new tab), and in the address, so "Open in browser" from a
+ * chat app's built-in browser still carries it.
+ */
+function readInvite(): string | null {
+  const tok = new URL(location.href).searchParams.get('invite');
+  try {
+    if (tok) localStorage.setItem(INVITE_KEY, tok);
+    return tok ?? localStorage.getItem(INVITE_KEY);
+  } catch { return tok; }
 }
-const clearInvite = () => { try { sessionStorage.removeItem(INVITE_KEY); } catch {} };
+function clearInvite() {
+  try { localStorage.removeItem(INVITE_KEY); } catch {}
+  const u = new URL(location.href);
+  if (!u.searchParams.has('invite')) return;
+  u.searchParams.delete('invite');
+  history.replaceState(null, '', u.pathname + u.search + u.hash);
+}
 
 /** Older app versions cached just the user. */
 const cachedAccess = (): Access | null => {
@@ -117,7 +124,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   /** Signed in: join the team first if an invite link was opened, then let them in or show "ask for an invite". */
   const enter = useCallback(async (a: Access) => {
     let error: string | undefined;
-    const invite = takeInvite();
+    let retry = false; // the link was not used up (network or server trouble), so keep it
+    const invite = readInvite();
     if (invite && a.team && a.role !== 'OWNER') {
       try {
         const r = await getJSON<{ role?: Role; error?: string }>('/api/invites/accept', {
@@ -126,15 +134,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ token: invite }),
         });
         if (r.status === 200 && r.data?.role) a = { ...a, role: r.data.role };
-        else if (!a.role) error = r.data?.error ?? `HTTP ${r.status}`;
+        else if (!a.role) {
+          error = r.data?.error ?? `HTTP ${r.status}`;
+          retry = r.status !== 400 && r.status !== 410;
+        }
       } catch (e) {
-        if (!a.role) error = (e as Error).message;
+        if (!a.role) { error = (e as Error).message; retry = true; }
       }
     }
-    clearInvite();
+    if (!retry) clearInvite();
     if (a.team && !a.role) {
       store(USER_KEY, null);
-      setState({ phase: 'noaccess', access: a, error });
+      setState({ phase: 'noaccess', access: a, error, retry });
       return;
     }
     store(USER_KEY, a);
@@ -159,7 +170,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      takeInvite(); // keep ?invite= from the link before anything changes the URL
+      readInvite(); // remember ?invite= from the link before the sign-in leaves this page
       const tg = takeTelegramResult();
       let cfg: { status: number; data: { botId: string | null } | null };
       try {
@@ -218,6 +229,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <h1>{t.noAccessTitle}</h1>
           <p className="muted">{t.noAccessHelp(user.name)}</p>
           {state.error && <p className="small bad-text">{state.error}</p>}
+          {state.retry && <button className="btn" type="button" onClick={() => location.reload()}>{t.tryAgain}</button>}
           <button className="btn btn-ghost" type="button" onClick={logout}>{t.logout}</button>
         </div>
       </div>
@@ -225,7 +237,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   if (state.phase === 'login') {
-    const joining = (() => { try { return !!sessionStorage.getItem(INVITE_KEY); } catch { return false; } })();
+    const joining = !!readInvite();
     const start = async () => {
       if (!state.botId) return;
       const botId = state.botId;

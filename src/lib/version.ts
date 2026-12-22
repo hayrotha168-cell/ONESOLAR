@@ -17,6 +17,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.9.1',
+    date: '2026-12-22',
+    en: [
+      'Team invite links: new members are no longer sent back out after joining, and can leave and come back.',
+    ],
+    km: [
+      'តំណអញ្ជើញចូលក្រុម៖ សមាជិកថ្មីលែងត្រូវបានបញ្ចេញក្រោយពេលចូលរួម ហើយអាចចេញ និងត្រឡប់មកវិញបាន។',
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-04',
     en: [

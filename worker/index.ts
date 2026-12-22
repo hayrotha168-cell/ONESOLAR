@@ -24,13 +24,23 @@ interface UserRecord extends SessionUser {
   registered: string;
   lastLogin: string;
   logins: number;
-  /** Set while the person is on the team. */
+  /** Only on members who joined before v1.9.1; newer memberships live in "role:<id>" (RoleRecord). */
   role?: Role;
   joined?: string;
   invitedBy?: number;
 }
 
+/**
+ * Membership, key "role:<telegram id>". Kept apart from the user record because KV refuses two writes to one key
+ * within a second (signing in writes the user record, joining follows at once), and because a sign-in that reads
+ * an old copy of the user record must not wipe the role. role is null after the owner removed the person.
+ */
+interface RoleRecord { role: Role | null; at: number; joined?: string; invitedBy?: number }
+
+interface Invite { role: Role; invitedBy: number; expires: number; usedBy?: number; usedAt?: number }
+
 const INVITE_DAYS = 7;
+const REOPEN_MS = 10 * 60_000; // the person who used a link may open it again for this long
 
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
@@ -47,6 +57,9 @@ interface SessionUser {
 }
 
 const COOKIE = 'os_session';
+/** Signed note of a fresh join. KV reads can be about a minute old, so without it a new member who comes back is sent out. */
+const JOIN_COOKIE = 'os_join';
+const JOIN_SECONDS = 5 * 60;
 const SESSION_DAYS = 60;
 const AUTH_MAX_AGE = 24 * 3600; // Telegram auth data older than this is refused
 
@@ -120,8 +133,29 @@ async function readSession(req: Request, token: string): Promise<SessionUser | n
   }
 }
 
-const cookieHeader = (value: string, maxAge: number) =>
-  `${COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+const joinKey = (token: string) => crypto.subtle.digest('SHA-256', enc.encode(`onesolar-join:${token}`));
+
+interface Grant { id: number; role: Role; at: number }
+
+async function makeGrant(g: Grant, token: string) {
+  const body = b64url(enc.encode(JSON.stringify(g)));
+  return `${body}.${b64url(new Uint8Array(await hmac(await joinKey(token), body)))}`;
+}
+
+async function readGrant(req: Request, token: string, id: number): Promise<Grant | null> {
+  const m = (req.headers.get('cookie') ?? '').match(new RegExp(`(?:^|;\\s*)${JOIN_COOKIE}=([^;]+)`));
+  const [body, sig] = m?.[1].split('.') ?? [];
+  if (!body || !sig || !same(b64url(new Uint8Array(await hmac(await joinKey(token), body))), sig)) return null;
+  try {
+    const g = JSON.parse(new TextDecoder().decode(unb64url(body))) as Grant;
+    return g.id === id && g.at > Date.now() - JOIN_SECONDS * 1000 ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+const cookieHeader = (value: string, maxAge: number, name = COOKIE) =>
+  `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 
 /**
  * Follows a short Google Maps share link (maps.app.goo.gl/…) and returns where it leads, so the app can read
@@ -160,30 +194,37 @@ async function readUser(env: Env, id: number | string): Promise<UserRecord | nul
   return env.USERS ? (JSON.parse((await env.USERS.get(userKey(id))) ?? 'null') as UserRecord | null) : null;
 }
 
+const roleKey = (id: number | string) => `role:${id}`;
+
+async function readRole(env: Env, id: number | string): Promise<RoleRecord | null> {
+  return env.USERS ? (JSON.parse((await env.USERS.get(roleKey(id))) ?? 'null') as RoleRecord | null) : null;
+}
+
 /** The owner's Telegram id, or null when team access is off (anyone may sign in). */
 const ownerId = async (env: Env) => (env.USERS ? ((await env.USERS.get('team:owner'))?.trim() || null) : null);
 
 /** This person's role, or null when they are not on the team. Everyone counts as STAFF while team access is off. */
-async function roleOf(env: Env, id: number, owner?: string | null): Promise<Role | null> {
-  const o = owner === undefined ? await ownerId(env) : owner;
-  if (!o) return 'STAFF';
-  if (String(id) === o) return 'OWNER';
-  return (await readUser(env, id))?.role ?? null;
+async function roleOf(env: Env, id: number, owner: string | null, grant: Grant | null): Promise<Role | null> {
+  if (!owner) return 'STAFF';
+  if (String(id) === owner) return 'OWNER';
+  const rec = await readRole(env, id);
+  if (grant && (!rec || grant.at > rec.at)) return grant.role; // joined just now, KV has not caught up
+  return rec ? rec.role : ((await readUser(env, id))?.role ?? null);
 }
 
 const randomToken = () => b64url(crypto.getRandomValues(new Uint8Array(24)));
 const sha256Hex = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 
-async function access(env: Env, user: SessionUser) {
+async function access(req: Request, env: Env, token: string, user: SessionUser) {
   const owner = await ownerId(env);
-  return { user, role: await roleOf(env, user.id, owner), team: !!owner };
+  return { user, role: await roleOf(env, user.id, owner, await readGrant(req, token, user.id)), team: !!owner };
 }
 
-async function teamApi(req: Request, env: Env, path: string, me: SessionUser): Promise<Response> {
+async function teamApi(req: Request, env: Env, path: string, me: SessionUser, secret: string): Promise<Response> {
   if (!env.USERS) return json({ error: 'Team storage is not configured' }, 404);
   const kv = env.USERS;
   const owner = await ownerId(env);
-  const myRole = await roleOf(env, me.id, owner);
+  const myRole = await roleOf(env, me.id, owner, await readGrant(req, secret, me.id));
 
   // Accepting an invite only needs a signed-in Telegram user, not a team member.
   if (path === '/api/invites/accept' && req.method === 'POST') {
@@ -191,15 +232,23 @@ async function teamApi(req: Request, env: Env, path: string, me: SessionUser): P
     try { token = String(((await req.json()) as { token?: unknown }).token ?? ''); } catch {}
     if (token.length < 10) return json({ error: 'Bad invite link' }, 400);
     const key = `invite:${await sha256Hex(token)}`;
-    const inv = JSON.parse((await kv.get(key)) ?? 'null') as { role: Role; invitedBy: number; expires: number } | null;
-    if (!inv || inv.expires < Date.now()) return json({ error: 'This invite link has expired or was already used' }, 410);
-    await kv.delete(key); // single use
-    if (myRole === 'OWNER') return json({ ok: true, role: myRole });
-    const rec = (await readUser(env, me.id)) ?? { ...me, registered: new Date().toISOString(), lastLogin: new Date().toISOString(), logins: 1 };
+    const inv = JSON.parse((await kv.get(key)) ?? 'null') as Invite | null;
+    const now = Date.now();
+    const prev = await readRole(env, me.id);
+    // The same person may reopen their own link for a short while (page reloaded, other browser), unless removed since.
+    const reopened = !!inv?.usedBy && inv.usedBy === me.id && now - (inv.usedAt ?? 0) < REOPEN_MS && !(prev && !prev.role && prev.at > (inv.usedAt ?? 0));
+    if (!inv || inv.expires < now || (inv.usedBy && !reopened)) return json({ error: 'This invite link has expired or was already used' }, 410);
+    if (myRole === 'OWNER') return json({ ok: true, role: myRole }); // the owner checking a link does not use it up
     // Joining never lowers a role the person already has.
-    const role: Role = rec.role === 'MANAGER' || inv.role === 'MANAGER' ? 'MANAGER' : 'STAFF';
-    await kv.put(userKey(me.id), JSON.stringify({ ...rec, role, joined: rec.joined ?? new Date().toISOString(), invitedBy: inv.invitedBy }));
-    return json({ ok: true, role });
+    const role: Role = myRole === 'MANAGER' || inv.role === 'MANAGER' ? 'MANAGER' : 'STAFF';
+    if (!reopened) {
+      const rec: RoleRecord = { role, at: now, joined: (prev?.role && prev.joined) || new Date(now).toISOString(), invitedBy: inv.invitedBy };
+      // Membership first: if this fails, the link still works for another try.
+      await kv.put(roleKey(me.id), JSON.stringify(rec));
+      await kv.put(key, JSON.stringify({ ...inv, usedBy: me.id, usedAt: now }), { expirationTtl: Math.max(60, Math.ceil((inv.expires - now) / 1000)) });
+    }
+    const grant = await makeGrant({ id: me.id, role, at: now }, secret);
+    return json({ ok: true, role }, 200, { 'set-cookie': cookieHeader(grant, JOIN_SECONDS, JOIN_COOKIE) });
   }
 
   if (!myRole) return json({ error: 'You are not on the team' }, 403);
@@ -212,8 +261,9 @@ async function teamApi(req: Request, env: Env, path: string, me: SessionUser): P
       for (const k of page.keys) {
         const u = JSON.parse((await kv.get(k.name)) ?? 'null') as UserRecord | null;
         if (!u) continue;
-        const role = String(u.id) === owner ? 'OWNER' : u.role;
-        if (role) members.push({ id: u.id, name: u.name, username: u.username, photo: u.photo, role, joined: u.joined ?? u.registered });
+        const r = await readRole(env, u.id);
+        const role = String(u.id) === owner ? 'OWNER' : r ? r.role : u.role;
+        if (role) members.push({ id: u.id, name: u.name, username: u.username, photo: u.photo, role, joined: r?.joined ?? u.joined ?? u.registered });
       }
       cursor = page.list_complete ? undefined : page.cursor;
     } while (cursor);
@@ -242,11 +292,9 @@ async function teamApi(req: Request, env: Env, path: string, me: SessionUser): P
   if (m && req.method === 'DELETE') {
     if (m[1] === String(me.id)) return json({ error: 'You cannot remove yourself' }, 400);
     if (m[1] === owner) return json({ error: 'The owner cannot be removed' }, 400);
-    const rec = await readUser(env, m[1]);
-    if (!rec?.role) return json({ error: 'Member not found' }, 404);
-    delete rec.role;
-    delete rec.joined;
-    await kv.put(userKey(m[1]), JSON.stringify(rec));
+    const rec = await readRole(env, m[1]);
+    if (!(rec ? rec.role : (await readUser(env, m[1]))?.role)) return json({ error: 'Member not found' }, 404);
+    await kv.put(roleKey(m[1]), JSON.stringify({ role: null, at: Date.now() } satisfies RoleRecord));
     return json({ ok: true });
   }
 
@@ -281,9 +329,11 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (env.USERS) {
       const prev = await readUser(env, user.id);
       const now = new Date().toISOString();
-      await env.USERS.put(userKey(user.id), JSON.stringify({ ...prev, ...user, registered: prev?.registered ?? now, lastLogin: now, logins: (prev?.logins ?? 0) + 1 }));
+      try {
+        await env.USERS.put(userKey(user.id), JSON.stringify({ ...prev, ...user, registered: prev?.registered ?? now, lastLogin: now, logins: (prev?.logins ?? 0) + 1 }));
+      } catch { /* signed in twice within a second: the first write is enough */ }
     }
-    return json(await access(env, user), 200, { 'set-cookie': cookieHeader(await makeSession(user, token), SESSION_DAYS * 86400) });
+    return json(await access(req, env, token, user), 200, { 'set-cookie': cookieHeader(await makeSession(user, token), SESSION_DAYS * 86400) });
   }
 
   if (path === '/api/logout' && req.method === 'POST') {
@@ -293,8 +343,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   const me = await readSession(req, token);
   if (!me) return json({ error: 'Not signed in' }, 401);
 
-  if (path === '/api/me') return json(await access(env, me));
-  if (path.startsWith('/api/team/') || path.startsWith('/api/invites/')) return teamApi(req, env, path, me);
+  if (path === '/api/me') return json(await access(req, env, token, me));
+  if (path.startsWith('/api/team/') || path.startsWith('/api/invites/')) return teamApi(req, env, path, me, token);
 
   return json({ error: 'Not found' }, 404);
 }

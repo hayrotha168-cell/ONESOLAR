@@ -56,7 +56,7 @@ ok('bad role is refused', (await post(owner.cookie, '/api/team/invites', { role:
 
 const join = await post(stranger.cookie, '/api/invites/accept', { token: tokenOf(staffUrl) });
 ok('opening the link joins as Staff', join.status === 200 && ((await join.json()) as { role: string }).role === 'STAFF');
-ok('the link works only once', (await post(stranger.cookie, '/api/invites/accept', { token: tokenOf(staffUrl) })).status === 410);
+ok('the link works for one person only', (await post((await signIn(9, 'Friend')).cookie, '/api/invites/accept', { token: tokenOf(staffUrl) })).status === 410);
 ok('a made-up link is refused', (await post(stranger.cookie, '/api/invites/accept', { token: 'x'.repeat(32) })).status === 410);
 ok('the new member is Staff on sign-in', (await signIn(2, 'Stranger')).body.role === 'STAFF');
 ok('staff can see the team', (await as(stranger.cookie, '/api/team/members')).status === 200);
@@ -72,15 +72,56 @@ ok('a manager cannot invite', (await post(third.cookie, '/api/team/invites', { r
 
 const expired = await post(owner.cookie, '/api/team/invites', { role: 'STAFF' });
 const expiredTok = tokenOf(((await expired.json()) as { url: string }).url);
-for (const [k, v] of store) if (k.startsWith('invite:')) store.set(k, JSON.stringify({ ...JSON.parse(v), expires: Date.now() - 1 }));
+for (const [k, v] of store) if (k.startsWith('invite:') && !JSON.parse(v).usedBy) store.set(k, JSON.stringify({ ...JSON.parse(v), expires: Date.now() - 1 }));
 ok('an expired link is refused', (await post((await signIn(4, 'Late')).cookie, '/api/invites/accept', { token: expiredTok })).status === 410);
 
 ok('the owner cannot remove themself', (await as(owner.cookie, '/api/team/members/1', { method: 'DELETE' })).status === 400);
 ok('the owner removes a member', (await as(owner.cookie, '/api/team/members/2', { method: 'DELETE' })).status === 200);
+ok('a removed member cannot rejoin with the old link', (await post(stranger.cookie, '/api/invites/accept', { token: tokenOf(staffUrl) })).status === 410);
 ok('a removed member loses access', (await signIn(2, 'Stranger')).body.role === null);
 ok('a removed member is off the list', !((await (await as(owner.cookie, '/api/team/members')).json()) as { members: { id: number }[] }).members.some((m) => m.id === 2));
 ok('/api/me reports the role', ((await (await as(third.cookie, '/api/me')).json()) as { role: string }).role === 'MANAGER');
 ok('team routes need sign-in', (await call('/api/team/members')).status === 401);
+
+// Real KV: reads may be up to ~60 s old (missing keys too), and a second write to the same key within 1 s fails.
+{
+  const live = new Map<string, string>([['team:owner', '1']]);
+  const seen = new Map<string, string | null>();
+  const wrote = new Set<string>(); // keys written "this second"
+  const KVlike = {
+    get: async (k: string) => { if (!seen.has(k)) seen.set(k, live.get(k) ?? null); return seen.get(k) ?? null; },
+    put: async (k: string, v: string) => { if (wrote.has(k)) throw new Error('KV PUT failed: 429 Too Many Requests'); wrote.add(k); live.set(k, v); },
+    delete: async (k: string) => void live.delete(k),
+    list: USERS.list,
+  };
+  const env2 = { ...env, USERS: KVlike };
+  const jar = new Map<string, string>();
+  const go = async (path: string, body?: unknown, useJar = true) => {
+    const r = await worker.fetch(new Request(`https://onesolar.test${path}`, {
+      method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+      headers: useJar ? { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {},
+    }), env2 as never);
+    if (useJar) for (const c of r.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split(/=(.*)/s); jar.set(k, v); }
+    return { status: r.status, body: (await r.json()) as { role?: string | null; url?: string } };
+  };
+  await go('/api/auth/telegram', signed(1, 'Owner'));
+  const link = tokenOf((await go('/api/team/invites', { role: 'MANAGER' })).body.url!);
+  jar.clear(); wrote.clear();
+  await go('/api/auth/telegram', signed(5, 'New')); // caches "no such member"
+  const j = await go('/api/invites/accept', { token: link }).catch((e) => ({ status: 500, body: { role: String(e) } }));
+  ok('joining right after sign-in works', j.status === 200 && j.body.role === 'MANAGER', j);
+  ok('coming back right after joining keeps access', (await go('/api/me')).body.role === 'MANAGER');
+  wrote.clear();
+  ok('signing in again right after joining keeps access', (await go('/api/auth/telegram', signed(5, 'New'))).body.role === 'MANAGER');
+  seen.clear(); jar.delete('os_join');
+  ok('the role is still stored later', (await go('/api/me')).body.role === 'MANAGER');
+  ok('the same person can reopen their link', (await go('/api/invites/accept', { token: link })).status === 200);
+  const mine = jar.get('os_session')!;
+  wrote.clear(); jar.clear();
+  await go('/api/auth/telegram', signed(6, 'Other'));
+  ok('someone else cannot use the same link', (await go('/api/invites/accept', { token: link })).status === 410);
+  ok('someone else is still not on the team', (await go('/api/me')).body.role === null && !!mine);
+}
 
 if (fail) { console.log(`\n${fail} team check(s) failed`); process.exit(1); }
 console.log('\nAll team checks passed');

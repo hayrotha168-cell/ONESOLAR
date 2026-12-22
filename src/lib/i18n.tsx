@@ -361,6 +361,7 @@ const en = {
   // ---- Telegram sign-in ----
   noAccessTitle: 'You need an invite',
   noAccessHelp: (name: string) => `You are signed in as ${name}, but you are not on the ONE SOLAR team yet. Ask the owner for an invite link, then open it on this phone.`,
+  tryAgain: 'Try again',
   joinTitle: 'Join the ONE SOLAR team',
   joinHelp: 'You were invited to the team. Sign in with Telegram and you will join automatically.',
   team: 'Team',
@@ -741,6 +742,7 @@ const km: Dict = {
 
   noAccessTitle: 'អ្នកត្រូវការការអញ្ជើញ',
   noAccessHelp: (name) => `អ្នកបានចូលជា ${name} ប៉ុន្តែមិនទាន់នៅក្នុងក្រុម ONE SOLAR នៅឡើយទេ។ សូមសុំតំណអញ្ជើញពីម្ចាស់ ហើយបើកវានៅលើទូរស័ព្ទនេះ។`,
+  tryAgain: 'ព្យាយាមម្តងទៀត',
   joinTitle: 'ចូលរួមក្រុម ONE SOLAR',
   joinHelp: 'អ្នកត្រូវបានអញ្ជើញឱ្យចូលក្រុម។ ចូលតាម Telegram ហើយអ្នកនឹងចូលរួមដោយស្វ័យប្រវត្តិ។',
   team: 'ក្រុម',
