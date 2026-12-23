@@ -32,12 +32,14 @@ ok('a very long link is refused', link(`a.com/${'x'.repeat(1100)}`) === 'longLin
 
 ok('Wi-Fi with a password', wifi({}) === 'WIFI:T:WPA;S:ONE SOLAR;P:sunny2026;;', wifi({}));
 ok('Wi-Fi without a password leaves it out', wifi({ security: 'nopass' }) === 'WIFI:T:nopass;S:ONE SOLAR;;', wifi({ security: 'nopass' }));
+ok('WPA3-only Wi-Fi', wifi({ security: 'WPA3' }) === 'WIFI:T:WPA;R:1;S:ONE SOLAR;P:sunny2026;;', wifi({ security: 'WPA3' }));
+ok('WPA3 needs a password too', wifi({ security: 'WPA3', password: '' }) === 'empty' && wifi({ security: 'WPA3', password: 'short' }) === 'shortPassword');
 ok('hidden Wi-Fi', wifi({ hidden: true }) === 'WIFI:T:WPA;S:ONE SOLAR;P:sunny2026;H:true;;');
 ok('special characters are escaped', wifi({ ssid: 'a;b,c', password: 'p\\a:s"s;w' }) === 'WIFI:T:WPA;S:a\\;b\\,c;P:p\\\\a\\:s\\"s\\;w;;', wifi({ ssid: 'a;b,c', password: 'p\\a:s"s;w' }));
 ok('password length is checked', wifi({ password: 'short' }) === 'shortPassword' && wifi({ password: 'x'.repeat(64) }) === 'longPassword' && wifi({ password: '' }) === 'empty');
 ok('Wi-Fi name length is checked', wifi({ ssid: 'x'.repeat(33) }) === 'longSsid' && wifi({ ssid: '' }) === 'empty');
 
-for (const s of [link('onesolar.1dev.biz')!, link('http://a.com/ខ្មែរ')!, wifi({})!, wifi({ ssid: 'ផ្ទះ;1', password: 'p\\a:s"s;w', hidden: true })!, `https://a.com/${'x1'.repeat(480)}`])
+for (const s of [link('onesolar.1dev.biz')!, link('http://a.com/ខ្មែរ')!, wifi({})!, wifi({ security: 'WPA3' })!, wifi({ ssid: 'ផ្ទះ;1', password: 'p\\a:s"s;w', hidden: true })!, `https://a.com/${'x1'.repeat(480)}`])
   ok(`a QR reader reads back ${s.slice(0, 40)}`, read(s) === s, read(s));
 
 if (fail) { console.log(`\n${fail} QR check(s) failed`); process.exit(1); }

@@ -1,7 +1,8 @@
 // QR codes for a link or a Wi-Fi network. Everything is made on the phone; nothing is sent anywhere.
 import QRCode from 'qrcode';
 
-export type WifiSecurity = 'WPA' | 'nopass';
+/** WPA covers WPA, WPA2 and routers that offer WPA2 and WPA3 together; WPA3 is for WPA3-only networks. */
+export type WifiSecurity = 'WPA' | 'WPA3' | 'nopass';
 export interface Wifi { ssid: string; password: string; security: WifiSecurity; hidden: boolean }
 
 /** empty: nothing typed yet · the rest are mistakes to point out. */
@@ -31,17 +32,22 @@ export function linkText(raw: string): QrText {
 /** \ ; , : and " have a meaning in the Wi-Fi format, so they are written with a backslash. */
 const esc = (s: string) => s.replace(/([\\;,:"])/g, '\\$1');
 
-/** The standard Wi-Fi text that phone cameras understand: WIFI:T:WPA;S:name;P:password;; */
+/**
+ * The standard Wi-Fi text that phone cameras understand: WIFI:T:WPA;S:name;P:password;;
+ * WPA3 is also written T:WPA, plus R:1 ("WPA3 only") as in the Wi-Fi Alliance WPA3 specification.
+ * T:SAE and T:WPA3 are not understood by many phones.
+ */
 export function wifiText(w: Wifi): QrText {
   if (!w.ssid) return { problem: 'empty' };
   if (new TextEncoder().encode(w.ssid).length > 32) return { problem: 'longSsid' };
-  if (w.security === 'WPA') {
+  if (w.security !== 'nopass') {
     if (!w.password) return { problem: 'empty' };
     if (w.password.length < 8) return { problem: 'shortPassword' };
     if (w.password.length > 63 && !/^[0-9a-f]{64}$/i.test(w.password)) return { problem: 'longPassword' };
   }
-  const pass = w.security === 'WPA' ? `P:${esc(w.password)};` : '';
-  return { text: `WIFI:T:${w.security};S:${esc(w.ssid)};${pass}${w.hidden ? 'H:true;' : ''};` };
+  const type = { WPA: 'T:WPA;', WPA3: 'T:WPA;R:1;', nopass: 'T:nopass;' }[w.security];
+  const pass = w.security !== 'nopass' ? `P:${esc(w.password)};` : '';
+  return { text: `WIFI:${type}S:${esc(w.ssid)};${pass}${w.hidden ? 'H:true;' : ''};` };
 }
 
 export interface Matrix { size: number; dark: (x: number, y: number) => boolean }

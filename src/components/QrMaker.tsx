@@ -23,7 +23,7 @@ export function QrMaker() {
     () => (p.kind === 'wifi' ? wifiText({ ssid: p.ssid, password, security: p.security, hidden: p.hidden }) : linkText(p.link)),
     [p.kind, p.link, p.ssid, p.security, p.hidden, password],
   );
-  const passLine = wifi && p.security === 'WPA' && p.showPass ? t.qrPassLine(password) : '';
+  const passLine = wifi && p.security !== 'nopass' && p.showPass ? t.qrPassLine(password) : '';
   const wifiLine = wifi ? t.qrWifiLine(p.ssid) : '';
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function QrMaker() {
     badLink: t.qrBadLink, longLink: t.qrLongLink, longSsid: t.qrLongSsid, shortPassword: t.qrShortPass, longPassword: t.qrLongPass,
   };
   const kinds: [Kind, string][] = [['link', `🔗 ${t.qrLink}`], ['wifi', `📶 ${t.qrWifi}`]];
-  const securities: [WifiSecurity, string][] = [['WPA', t.qrWithPass], ['nopass', t.qrNoPass]];
+  const securities: [WifiSecurity, string][] = [['WPA', 'WPA/WPA2'], ['WPA3', 'WPA3'], ['nopass', t.qrNoPass]];
 
   return (
     <section>
@@ -85,12 +85,14 @@ export function QrMaker() {
             <label className="full">{t.qrSsid}
               <input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={p.ssid} onChange={(e) => set('ssid', e.target.value)} />
             </label>
-            <div className="full seg" role="radiogroup" aria-label={t.qrPassword}>
+            <span className="full field-label">{t.qrSecurity}</span>
+            <div className="full seg seg-3" role="radiogroup" aria-label={t.qrSecurity}>
               {securities.map(([k, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={p.security === k} className={p.security === k ? 'on' : ''} onClick={() => set('security', k)}>{label}</button>
               ))}
             </div>
-            {p.security === 'WPA' && (
+            <p className="small muted full" style={{ margin: 0 }}>{{ WPA: t.qrWpaHelp, WPA3: t.qrWpa3Help, nopass: t.qrOpenHelp }[p.security]}</p>
+            {p.security !== 'nopass' && (
               <>
                 <label className="full">{t.qrPassword}
                   <input type="text" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} value={password} onChange={(e) => { setMsg(''); setPassword(e.target.value); }} />

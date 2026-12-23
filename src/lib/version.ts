@@ -17,6 +17,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.10.1',
+    date: '2026-12-23',
+    en: [
+      'Wi-Fi QR codes: choose the security type (WPA/WPA2, WPA3 or no password).',
+    ],
+    km: [
+      'កូដ QR សម្រាប់ Wi-Fi៖ ជ្រើសប្រភេទសុវត្ថិភាព (WPA/WPA2, WPA3 ឬគ្មានពាក្យសម្ងាត់)។',
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-23',
     en: [
