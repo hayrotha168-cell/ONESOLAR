@@ -17,6 +17,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-23',
+    en: [
+      'New QR tab: make a QR code for a link or a Wi-Fi network, add a title, then save or share the image.',
+    ],
+    km: [
+      'ផ្ទាំង QR ថ្មី៖ បង្កើតកូដ QR សម្រាប់តំណ ឬ Wi-Fi បន្ថែមចំណងជើង រួចរក្សាទុក ឬចែករំលែករូបភាព។',
+    ],
+  },
+  {
     version: '1.9.1',
     date: '2026-12-22',
     en: [

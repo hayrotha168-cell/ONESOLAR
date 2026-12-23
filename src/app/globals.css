@@ -352,10 +352,15 @@ label.check input { width: 20px; height: 20px; padding: 0; accent-color: var(--a
 .ac-result .big { margin-bottom: 4px; }
 .ac-pick { margin: 0 0 4px; font-size: 1.05rem; font-weight: 700; }
 
-/* Five tabs on narrow phones */
+/* QR codes */
+.qr-result { text-align: center; }
+.qr-result canvas { display: block; width: 100%; max-width: 340px; height: auto; margin: 0 auto; border-radius: 12px; border: 1px solid var(--border); }
+.qr-result p { margin: 0; }
+
+/* Six tabs on narrow phones */
 @media (max-width: 440px) {
   .tabbar { gap: 2px; padding-left: 6px; padding-right: 6px; }
-  .tabbar button { font-size: 0.68rem; min-width: 0; }
+  .tabbar button { font-size: 0.64rem; min-width: 0; padding: 0; white-space: nowrap; letter-spacing: -0.01em; }
 }
 
 /* Team (Settings) */

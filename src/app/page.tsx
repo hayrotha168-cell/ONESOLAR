@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { CableCalculator } from '@/components/CableCalculator';
 import { AirCon } from '@/components/AirCon';
+import { QrMaker } from '@/components/QrMaker';
 import { SunSurvey } from '@/components/SunSurvey';
 import { Projects } from '@/components/Projects';
 import { Settings } from '@/components/Settings';
@@ -10,7 +11,7 @@ import { UpdateProvider, useUpdates } from '@/lib/updates';
 import { useTheme } from '@/lib/theme';
 import { LangProvider, useT } from '@/lib/i18n';
 
-type Tab = 'cable' | 'ac' | 'sun' | 'projects' | 'settings';
+type Tab = 'cable' | 'ac' | 'sun' | 'projects' | 'qr' | 'settings';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -40,7 +41,7 @@ function App() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem('onesolar.tab');
-      if (saved === 'cable' || saved === 'ac' || saved === 'sun' || saved === 'projects' || saved === 'settings') setTab(saved);
+      if (saved === 'cable' || saved === 'ac' || saved === 'sun' || saved === 'projects' || saved === 'qr' || saved === 'settings') setTab(saved);
     } catch {}
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -113,7 +114,7 @@ function App() {
       </header>
 
       <main key={gen}>
-        {tab === 'cable' ? <CableCalculator /> : tab === 'ac' ? <AirCon /> : tab === 'sun' ? <SunSurvey /> : tab === 'settings' ? <Settings /> : <Projects onOpen={() => { setGen((g) => g + 1); select('sun'); }} />}
+        {tab === 'cable' ? <CableCalculator /> : tab === 'ac' ? <AirCon /> : tab === 'sun' ? <SunSurvey /> : tab === 'qr' ? <QrMaker /> : tab === 'settings' ? <Settings /> : <Projects onOpen={() => { setGen((g) => g + 1); select('sun'); }} />}
       </main>
 
       <UpdateBanner />
@@ -134,6 +135,10 @@ function App() {
         <button role="tab" aria-selected={tab === 'projects'} className={tab === 'projects' ? 'active' : ''} onClick={() => select('projects')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z" /><path d="M8 12h8M8 15h5" /></svg>
           {t.tabProjects}
+        </button>
+        <button role="tab" aria-selected={tab === 'qr'} className={tab === 'qr' ? 'active' : ''} onClick={() => select('qr')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3M21 14v.01M14 21h.01M18 21h3v-3" /></svg>
+          {t.tabQr}
         </button>
         <button role="tab" aria-selected={tab === 'settings'} className={tab === 'settings' ? 'active' : ''} onClick={() => select('settings')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
